@@ -50,11 +50,14 @@ html, body {
   top: 10px;
   right: 12px;
   margin: 0;
-  padding: 0;
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: rgba(20, 22, 26, 0.85);
   list-style: none;
   text-align: right;
   pointer-events: none;
 }
+#models:empty { display: none; }
 #models li { padding: 1px 0; color: var(--dim); }
 #models .swatch {
   display: inline-block;

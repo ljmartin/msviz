@@ -15,7 +15,7 @@ import { Mat4 } from 'molstar/lib/mol-math/linear-algebra';
 import { Structure, StructureElement } from 'molstar/lib/mol-model/structure';
 import { colorToNumber } from '../parser/colors';
 import { HELP_TEXT, parseCommand, sourceOf } from '../parser/command-parser';
-import { Command, REPRESENTATIONS, Representation, SelExpr } from '../parser/types';
+import { Command, RENDER_PRESETS, REPRESENTATIONS, RenderPreset, Representation, SelExpr } from '../parser/types';
 import {
     AlignmentSummary, alignStructures, alignUploadedStructures, allLoci, atomsWithin, chainIds, emptyLoci, fetchSiftsStructure, lociPositions,
     lociSize, selectNamed, selectSpec, wholeResidues,
@@ -92,6 +92,8 @@ export class Session {
     selection: Map<ModelEntry, Loci> | undefined;
     /** Continuous camera motion. Off until a rock or spin command asks for it. */
     animation: 'rock' | 'spin' | 'off' = 'off';
+    /** Rendering style for existing representations and any loaded later. */
+    renderPreset: RenderPreset = 'default';
     /** Statements that have succeeded since the scene was last empty, in order. */
     private readonly script: string[] = [];
     private hasUploadHistory = false;
@@ -120,6 +122,8 @@ export class Session {
         if (command.kind === 'close' && this.models.length === 0) {
             this.script.length = 0;
             this.hasUploadHistory = false;
+            // The rendering style survives closing models and must survive link replay too.
+            if (this.renderPreset !== 'default') this.script.push(`preset ${this.renderPreset}`);
         }
         else if (source !== undefined && changesScene(command)) this.script.push(source);
         return result;
@@ -144,6 +148,10 @@ export class Session {
                 return command.view
                     ? { command, message: 'camera set', camera: command.view }
                     : { command, message: 'no viewer to read the camera from' };
+            case 'preset':
+                if (!command.name) return { command, message: `current preset: ${this.renderPreset}; available: ${RENDER_PRESETS.join(', ')}` };
+                this.renderPreset = command.name;
+                return { command, message: `preset ${command.name}` };
             case 'link': {
                 if (this.hasUploadHistory) throw new Error('this session includes local uploads, which cannot be reproduced by a link; close all models to start a shareable session');
                 const script = this.script.join('; ');
@@ -482,7 +490,8 @@ function matchChainId(model: ModelEntry, id: string): string {
 
 /** False for commands that only report something. */
 function changesScene(command: Command): boolean {
-    return command.kind !== 'help' && command.kind !== 'link' && !(command.kind === 'camera' && !command.view);
+    return command.kind !== 'help' && command.kind !== 'link'
+        && !(command.kind === 'camera' && !command.view) && !(command.kind === 'preset' && !command.name);
 }
 
 function describeModels(resolved: Map<ModelEntry, Loci>): string {

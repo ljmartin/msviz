@@ -8,7 +8,7 @@
 import { isSelectionWord, parseSelection } from './atomspec';
 import { isColorToken, normalizeColor } from './colors';
 import { splitKeyword, splitStatements, words } from './tokeniser';
-import { ALIGN_METHODS, AlignMethod, Command, ParseError, Representation, SelExpr } from './types';
+import { ALIGN_METHODS, AlignMethod, Command, ParseError, RENDER_PRESETS, RenderPreset, Representation, SelExpr } from './types';
 
 const REPR_ALIASES: Readonly<Record<string, Representation>> = {
     'cartoon': 'cartoon', 'cartoons': 'cartoon',
@@ -32,6 +32,7 @@ const KEYWORD_ALIASES: Readonly<Record<string, Command['kind']>> = {
     close: 'close', delete: 'close',
     rock: 'animate', spin: 'animate', stop: 'animate',
     camera: 'camera',
+    preset: 'preset',
     link: 'link', share: 'link',
     help: 'help', '?': 'help',
 };
@@ -66,6 +67,12 @@ export function parseStatement(statement: string): Command {
         case 'close': return parseClose(rest);
         case 'animate': return parseAnimate(keyword, rest);
         case 'camera': return parseCamera(rest);
+        case 'preset': {
+            if (!rest) return { kind: 'preset' };
+            const name = rest.toLowerCase() as RenderPreset;
+            if (!RENDER_PRESETS.includes(name)) throw new ParseError(`usage: preset [${RENDER_PRESETS.join('|')}]`);
+            return { kind: 'preset', name };
+        }
         case 'link':
             if (rest) throw new ParseError(`usage: ${keyword}`);
             return { kind: 'link' };
@@ -269,6 +276,7 @@ export const HELP_TEXT = `Commands (separate with ; or newlines, keywords are ca
   close [model]                        remove one model, or all of them
   rock | spin | stop                   camera motion (off by default); also rock off, spin off
   camera [px,py,pz tx,ty,tz ux,uy,uz r]  print the current view, or restore one
+  preset [default|illustrative|toon|studio]  rendering style; no name lists presets
   link                                 a URL that replays this session, including the current view
 
 Representations

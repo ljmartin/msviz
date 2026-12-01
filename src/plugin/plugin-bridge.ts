@@ -27,7 +27,8 @@ import { Color } from 'molstar/lib/mol-util/color';
 import { ColorLayer, CommandResult, ModelEntry, Session, TransparencyLayer, UploadResult } from '../executor/session';
 import { lociSize, rcsbCifUrl } from '../executor/structure-executor';
 import { parseCommand } from '../parser/command-parser';
-import { Command, REPRESENTATIONS, Representation } from '../parser/types';
+import { Command, REPRESENTATIONS, RenderPreset, Representation } from '../parser/types';
+import { presetCanvasProps, presetShading } from './render-presets';
 
 type Loci = StructureElement.Loci;
 type StructureData = Awaited<ReturnType<PluginContext['builders']['data']['rawData']>>;
@@ -55,6 +56,7 @@ export class PluginBridge {
     private readonly nodes = new Map<Structure, ModelNodes>();
     private readonly bundles = new WeakMap<ColorLayer | TransparencyLayer, StructureElement.Bundle>();
     private uid = 0;
+    private renderPreset: RenderPreset = 'default';
 
     constructor(readonly plugin: PluginContext) {
         this.session = new Session(pdbId => this.load(pdbId));
@@ -149,10 +151,12 @@ export class PluginBridge {
 
     private representationParams(model: ModelEntry, repr: Representation) {
         const value = Color(model.baseColor);
-        const uniform = { color: 'uniform' as const, colorParams: { value } };
+        const typeParams = presetShading(this.session.renderPreset);
+        const uniform = { color: 'uniform' as const, colorParams: { value }, typeParams };
         const byElement = {
             color: 'element-symbol' as const,
             colorParams: { carbonColor: { name: 'uniform' as const, params: { value, saturation: 0, lightness: 0 } } },
+            typeParams,
         };
         const { plugin } = this;
         const s = model.structure;
@@ -169,7 +173,7 @@ export class PluginBridge {
             case 'interactions': return createStructureRepresentationParams(plugin, s, {
                 type: InteractionsRepresentationProvider,
                 color: InteractionTypeColorThemeProvider,
-                typeParams: { includeParent: true, parentDisplay: 'full' },
+                typeParams: { ...typeParams, includeParent: true, parentDisplay: 'full' },
             });
         }
     }
@@ -193,6 +197,7 @@ export class PluginBridge {
         const { plugin, session } = this;
         const update = plugin.build();
         let dirty = false;
+        const presetChanged = this.renderPreset !== session.renderPreset;
 
         const live = new Set(session.models.map(m => m.structure));
         for (const [structure, n] of this.nodes) {
@@ -260,6 +265,14 @@ export class PluginBridge {
                     continue;
                 }
 
+                if (presetChanged) {
+                    update.to(representation).update(StateTransforms.Representation.StructureRepresentation3D, old => ({
+                        ...old,
+                        type: { ...old.type, params: { ...old.type.params, ...presetShading(session.renderPreset) } },
+                    }));
+                    dirty = true;
+                }
+
                 const wantAlpha = styled ? model.transparency.get(repr) ?? [] : [];
                 const haveAlpha = n.transparency.get(repr);
                 if (wantAlpha !== haveAlpha && (wantAlpha.length || haveAlpha)) {
@@ -299,6 +312,10 @@ export class PluginBridge {
         }
 
         if (dirty) await update.commit();
+        if (presetChanged) {
+            plugin.canvas3d?.setProps(presetCanvasProps(session.renderPreset));
+            this.renderPreset = session.renderPreset;
+        }
         this.markSelection();
         this.applyAnimation();
     }

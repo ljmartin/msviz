@@ -32,6 +32,7 @@ Commands (separate with ; or newlines, keywords are case-insensitive)
   close [model]                        remove one model, or all of them
   rock | spin | stop                   camera motion (off by default); also rock off, spin off
   camera [px,py,pz tx,ty,tz ux,uy,uz r]  print the current view, or restore one
+  preset [default|illustrative|toon|studio]  rendering style; no name lists presets
   link                                 a URL that replays this session, including the current view
 
 Representations
@@ -103,6 +104,34 @@ load 4HHB
 load 1HHO as oxy
 align oxy to 4HHB method=tmalign
 ```
+
+## Rendering presets
+
+`preset` lists the styles and reports the active one. Apply a style with `preset illustrative`, for example, and return to the original look with `preset default`.
+
+| Preset | Appearance |
+| --- | --- |
+| `default` | Original dark background, perspective camera, smooth lighting and ambient occlusion. |
+| `illustrative` | Flat colours, thin black outlines, ambient occlusion, white background and orthographic projection. |
+| `toon` | Three bands of cel shading with black outlines, a white background and orthographic projection. |
+| `studio` | Smooth lighting with a fill light, ambient occlusion, a pale background and orthographic projection; no outlines. |
+
+Presets apply to all models, including structures uploaded or representations added later. They preserve atom visibility, representation choices, colours, transparency, selection and superposition. Camera orientation stays the same, although changing projection can change the apparent framing. The active preset survives closing models and is included in share links.
+
+For a view reminiscent of a Goodsell molecular illustration, try space-filling atoms with the illustrative style:
+
+```
+load 4HHB
+hide all
+show spacefill ~solvent
+preset illustrative
+```
+
+For an outlined ribbon view instead, keep the default cartoon representation and run `preset illustrative`. Here, *cartoon* is a molecular representation (a ribbon along the protein backbone); *toon* is a shading style that also works on spheres, sticks and surfaces.
+
+The illustrative rendering recipe follows [Burette's viewer](https://github.com/SergeiNikolenko/Burette/blob/main/PreviewExtension/Web/viewer.js): representation-level `ignoreLight: true`, outline scale `1` and threshold `0.33`, black contours, ambient occlusion with radius parameter `5`, bias `0.8` and `32` samples, and shadows off. Our white background and orthographic camera are additions. Mol*'s occlusion radius parameter is logarithmic, not a radius of 5 Å. Transparent geometry is included in the outlines.
+
+Other available Mol* controls include outline colour and thickness, fog, perspective/orthographic projection, light positions and intensity, material roughness/metalness, `celShaded` and the number of shading bands. Mol* also has an `illustrative` colour theme with lighter carbons, explicitly inspired by Goodsell; these presets keep the app's existing colours so colouring commands continue to behave consistently. This is a starting point for that visual style, not an exact reproduction of a hand-painted illustration.
 
 ## Sharing a view
 
