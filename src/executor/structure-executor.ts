@@ -434,3 +434,32 @@ export function alignStructures(reference: Loci, mobile: Loci, method: AlignMeth
         case 'sifts': return alignBySIFTS(reference, mobile);
     }
 }
+
+/** Automatic upload fit: polymer sequences, or corresponding heavy atoms in file order. */
+export function alignUploadedStructures(reference: Structure, mobile: Structure): AlignmentSummary {
+    const a = allLoci(reference), b = allLoci(mobile);
+    if (traceChains(a).length && traceChains(b).length) return alignBySequence(a, b);
+    if (lociSize(selectNamed(reference, 'polymer')) || lociSize(selectNamed(mobile, 'polymer'))) {
+        throw new Error('both structures need a polymer chain with at least 3 trace atoms for automatic sequence alignment');
+    }
+
+    const heavyAtoms = (s: Structure) => StructureElement.Loci.subtract(allLoci(s), selectSpec(s, { elements: ['H', 'D', 'T'] }));
+    const heavyA = heavyAtoms(reference), heavyB = heavyAtoms(mobile);
+    const elements = (loci: Loci) => {
+        const symbols: string[] = [];
+        const loc = StructureElement.Location.create(loci.structure);
+        for (const { unit, indices } of loci.elements) {
+            loc.unit = unit;
+            for (let i = 0; i < OrderedSet.size(indices); i++) {
+                loc.element = unit.elements[OrderedSet.getAt(indices, i)];
+                symbols.push(StructureProperties.atom.type_symbol(loc));
+            }
+        }
+        return symbols;
+    };
+    const symbolsA = elements(heavyA), symbolsB = elements(heavyB);
+    if (symbolsA.length < 3 || symbolsA.length !== symbolsB.length || symbolsA.some((symbol, i) => symbol !== symbolsB[i])) {
+        throw new Error('small-molecule alignment needs at least 3 corresponding heavy atoms with matching elements in the same file order');
+    }
+    return alignByCoordinates(heavyA, heavyB);
+}

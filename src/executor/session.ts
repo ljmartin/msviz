@@ -17,7 +17,7 @@ import { colorToNumber } from '../parser/colors';
 import { HELP_TEXT, parseCommand, sourceOf } from '../parser/command-parser';
 import { Command, REPRESENTATIONS, Representation, SelExpr } from '../parser/types';
 import {
-    AlignmentSummary, alignStructures, allLoci, atomsWithin, chainIds, emptyLoci, fetchSiftsStructure, lociPositions,
+    AlignmentSummary, alignStructures, alignUploadedStructures, allLoci, atomsWithin, chainIds, emptyLoci, fetchSiftsStructure, lociPositions,
     lociSize, selectNamed, selectSpec, wholeResidues,
 } from './structure-executor';
 
@@ -39,9 +39,10 @@ export interface TransparencyLayer {
 
 export interface ModelEntry {
     readonly id: number;
-    /** Alias if one was given, otherwise the PDB id. */
+    /** Alias, PDB id, or uploaded filename. */
     readonly name: string;
-    readonly pdbId: string;
+    /** Only archive-loaded models have a PDB id. */
+    readonly pdbId?: string;
     readonly structure: Structure;
     readonly chainIds: string[];
     /** Default colour of the model, 0xRRGGBB. */
@@ -70,6 +71,13 @@ export interface CommandResult {
     camera?: number[];
 }
 
+export interface UploadResult {
+    model: ModelEntry;
+    message: string;
+    alignment?: AlignmentSummary & { mobile: ModelEntry; reference: ModelEntry };
+    warning?: string;
+}
+
 const MODEL_COLORS = [0x8fb3d9, 0xe0a66b, 0x8fc49a, 0xd98f9f, 0xb39ad6, 0xd6cf7a, 0x7fc8c8, 0xc79a7f];
 
 const TRACE_BASED: ReadonlySet<Representation> = new Set<Representation>(['cartoon', 'ribbon']);
@@ -86,6 +94,7 @@ export class Session {
     animation: 'rock' | 'spin' | 'off' = 'off';
     /** Statements that have succeeded since the scene was last empty, in order. */
     private readonly script: string[] = [];
+    private hasUploadHistory = false;
     private readonly siftsStructures = new Map<ModelEntry, Promise<Structure>>();
 
     /**
@@ -108,7 +117,10 @@ export class Session {
     async execute(command: Command): Promise<CommandResult> {
         const result = await this.dispatch(command);
         const source = sourceOf(command);
-        if (command.kind === 'close' && this.models.length === 0) this.script.length = 0;
+        if (command.kind === 'close' && this.models.length === 0) {
+            this.script.length = 0;
+            this.hasUploadHistory = false;
+        }
         else if (source !== undefined && changesScene(command)) this.script.push(source);
         return result;
     }
@@ -133,6 +145,7 @@ export class Session {
                     ? { command, message: 'camera set', camera: command.view }
                     : { command, message: 'no viewer to read the camera from' };
             case 'link': {
+                if (this.hasUploadHistory) throw new Error('this session includes local uploads, which cannot be reproduced by a link; close all models to start a shareable session');
                 const script = this.script.join('; ');
                 return { command, message: script || 'nothing to link to yet', script };
             }
@@ -147,7 +160,7 @@ export class Session {
         const lower = ref.toLowerCase();
         const byName = this.models.filter(m => m.name.toLowerCase() === lower);
         if (byName.length) return byName;
-        const byPdb = this.models.filter(m => m.pdbId.toLowerCase() === lower);
+        const byPdb = this.models.filter(m => m.pdbId?.toLowerCase() === lower);
         if (byPdb.length) return byPdb;
         const range = /^(\d+)(?:-(\d+))?$/.exec(ref);
         if (range) {
@@ -171,10 +184,52 @@ export class Session {
             throw new Error(`a model named "${name}" is already loaded; use "load ${command.pdbId} as <alias>"`);
         }
         const structure = await this.loader(command.pdbId);
+        const first = this.models.length === 0;
+        const model = this.addModel(name, structure, command.pdbId);
+        return {
+            command,
+            message: this.modelMessage(model),
+            atomCount: structure.elementCount,
+            focus: first ? 'all' : undefined,
+        };
+    }
+
+    /** Add a local file and fit it onto the first remaining model, keeping both visible. */
+    addUploadedStructure(filename: string, structure: Structure): UploadResult {
+        let name = filename;
+        let suffix = 2;
+        while (this.models.some(m => m.name.toLowerCase() === name.toLowerCase())) name = `${filename} (${suffix++})`;
+        const reference = this.models[0];
+        const model = this.addModel(name, structure);
+        this.hasUploadHistory = true;
+        const result: UploadResult = { model, message: this.modelMessage(model) };
+        if (reference) {
+            try {
+                const summary = alignUploadedStructures(reference.structure, structure);
+                model.transform = Mat4.mul(Mat4(), reference.transform, summary.bTransform);
+                result.alignment = { ...summary, mobile: model, reference };
+                const method = summary.method === 'sequence' ? 'sequence' : 'heavy atoms in file order';
+                result.message += `; superposed onto #${reference.id} ${reference.name} by ${method}: ` +
+                    `RMSD ${summary.rmsd.toFixed(2)} Å over ${summary.alignedLength} pairs`;
+            } catch (e) {
+                result.warning = `#${model.id} loaded at its original coordinates; could not superpose onto #${reference.id}: ` +
+                    (e instanceof Error ? e.message : String(e));
+            }
+        }
+        return result;
+    }
+
+    private modelMessage(model: ModelEntry): string {
+        return `#${model.id} ${model.name}: ${model.structure.elementCount} atoms, chains ${model.chainIds.join(' ')}`;
+    }
+
+    private addModel(name: string, structure: Structure, pdbId?: string): ModelEntry {
+        if (!structure.elementCount) throw new Error('the file contains no atoms');
+        if (!lociPositions(allLoci(structure)).every(Number.isFinite)) throw new Error('the file contains invalid atom coordinates');
         let id = 1;
         while (this.models.some(m => m.id === id)) id++;
         const model: ModelEntry = {
-            id, name, pdbId: command.pdbId, structure,
+            id, name, pdbId, structure,
             chainIds: chainIds(structure).sort(),
             baseColor: MODEL_COLORS[(id - 1) % MODEL_COLORS.length],
             transform: Mat4.identity(),
@@ -185,14 +240,10 @@ export class Session {
         // Default display: cartoon for polymers, ball-and-stick for ligands and ions.
         model.visible.set('cartoon', wholeResidues(selectNamed(structure, 'polymer')));
         model.visible.set('ball-and-stick', union(selectNamed(structure, 'ligand'), selectNamed(structure, 'ions')));
-        const first = this.models.length === 0;
+        // Also display files containing only solvent or unclassified small molecules.
+        if (![...model.visible.values()].some(loci => lociSize(loci) > 0)) model.visible.set('ball-and-stick', allLoci(structure));
         this.models.push(model);
-        return {
-            command,
-            message: `#${id} ${name}: ${structure.elementCount} atoms, chains ${model.chainIds.join(' ')}`,
-            atomCount: structure.elementCount,
-            focus: first ? 'all' : undefined,
-        };
+        return model;
     }
 
     private close(command: Extract<Command, { kind: 'close' }>): CommandResult {
@@ -372,6 +423,7 @@ export class Session {
     }
 
     private siftsStructure(model: ModelEntry): Promise<Structure> {
+        if (!model.pdbId) throw new Error('method=sifts requires models loaded from RCSB; use method=sequence or method=tmalign for uploaded polymers');
         let pending = this.siftsStructures.get(model);
         if (!pending) {
             pending = this.siftsLoader(model.pdbId);

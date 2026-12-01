@@ -24,12 +24,13 @@ import { createStructureRepresentationParams } from 'molstar/lib/mol-plugin-stat
 import { StateTransforms } from 'molstar/lib/mol-plugin-state/transforms';
 import { PluginContext } from 'molstar/lib/mol-plugin/context';
 import { Color } from 'molstar/lib/mol-util/color';
-import { ColorLayer, CommandResult, ModelEntry, Session, TransparencyLayer } from '../executor/session';
+import { ColorLayer, CommandResult, ModelEntry, Session, TransparencyLayer, UploadResult } from '../executor/session';
 import { lociSize, rcsbCifUrl } from '../executor/structure-executor';
 import { parseCommand } from '../parser/command-parser';
 import { Command, REPRESENTATIONS, Representation } from '../parser/types';
 
 type Loci = StructureElement.Loci;
+type StructureData = Awaited<ReturnType<PluginContext['builders']['data']['rawData']>>;
 
 interface ModelNodes {
     /** Root of this model's subtree; deleting it removes everything. */
@@ -93,20 +94,46 @@ export class PluginBridge {
 
     // ---------------------------------------------------------- loading
 
+    /** Parse local text in the browser, then superpose it onto the first loaded model. */
+    async upload(file: Pick<File, 'name' | 'text'>): Promise<UploadResult> {
+        const extension = file.name.split('.').pop()?.toLowerCase();
+        const format = extension === 'cif' || extension === 'mmcif' ? 'mmcif'
+            : extension === 'pdb' ? 'pdb' : extension === 'sdf' ? 'sdf' : undefined;
+        if (!format) throw new Error('choose a CIF (.cif or .mmcif), PDB (.pdb), or SDF (.sdf) file');
+        const text = await file.text();
+        if (!text.trim()) throw new Error(`${file.name} is empty`);
+        const data = await this.plugin.builders.data.rawData({ data: text, label: file.name });
+        try {
+            const structure = await this.loadData(data, format, file.name);
+            const result = this.session.addUploadedStructure(file.name, structure);
+            await this.sync();
+            this.plugin.managers.camera.reset();
+            return result;
+        } catch (e) {
+            // A rejected file must not leave an orphaned model in the state tree.
+            await this.sync();
+            throw e;
+        }
+    }
+
     /** The Session's loader: the plugin downloads and parses, and hands back its Structure. */
     private async load(pdbId: string): Promise<Structure> {
+        const data = await this.plugin.builders.data.download({ url: rcsbCifUrl(pdbId), isBinary: false, label: pdbId });
+        return this.loadData(data, 'mmcif', pdbId);
+    }
+
+    private async loadData(data: StructureData, format: 'mmcif' | 'pdb' | 'sdf', label: string): Promise<Structure> {
         const { plugin } = this;
-        const data = await plugin.builders.data.download({ url: rcsbCifUrl(pdbId), isBinary: false, label: pdbId });
         try {
-            const trajectory = await plugin.builders.structure.parseTrajectory(data, 'mmcif');
+            const trajectory = await plugin.builders.structure.parseTrajectory(data, format);
             const model = await plugin.builders.structure.createModel(trajectory);
             const structure = await plugin.builders.structure.createStructure(model, { name: 'model', params: {} });
+            const source = structure.data;
+            if (!source?.elementCount) throw new Error(`could not find any atoms in ${label}`);
             const transform = Mat4.identity();
             const transformed = await plugin.build().to(structure)
                 .apply(StateTransforms.Model.TransformStructureConformation, matrixParams(transform))
                 .commit();
-            const source = structure.data;
-            if (!source) throw new Error(`could not build a structure for ${pdbId}`);
             this.nodes.set(source, {
                 dataRef: data.ref, transformRef: transformed.ref, prefix: `mv${++this.uid}`,
                 transform, visible: new Map(), colors: [], painted: new Set(), transparency: new Map(),

@@ -12,6 +12,28 @@ const log = $('log');
 const input = $<HTMLTextAreaElement>('cmd-input');
 const hover = $('hover');
 const modelList = $('models');
+const uploadButton = $<HTMLButtonElement>('upload-button');
+const fileInput = $<HTMLInputElement>('structure-file');
+const uploadHint = $('upload-hint');
+const logToggle = $<HTMLButtonElement>('log-toggle');
+
+for (const [buttonId, panelId, label] of [
+    ['upload-toggle', 'upload-bar', 'upload bar'],
+    ['log-toggle', 'log', 'log'],
+]) {
+    const button = $<HTMLButtonElement>(buttonId);
+    const panel = $(panelId);
+    button.addEventListener('click', () => {
+        panel.hidden = !panel.hidden;
+        button.setAttribute('aria-expanded', String(!panel.hidden));
+        button.title = `${panel.hidden ? 'Show' : 'Hide'} ${label}`;
+        button.setAttribute('aria-label', button.title);
+        if (panel === log && !panel.hidden) {
+            log.scrollTop = log.scrollHeight;
+            button.classList.remove('has-error');
+        }
+    });
+}
 
 function print(text: string, kind: 'cmd' | 'out' | 'info' | 'err') {
     const line = document.createElement('div');
@@ -19,9 +41,17 @@ function print(text: string, kind: 'cmd' | 'out' | 'info' | 'err') {
     line.textContent = text;
     log.appendChild(line);
     log.scrollTop = log.scrollHeight;
+    if (kind === 'err' && log.hidden) {
+        logToggle.classList.add('has-error');
+        logToggle.title = 'Show log (new error)';
+        logToggle.setAttribute('aria-label', logToggle.title);
+    }
 }
 
 function renderModels(models: readonly ModelEntry[]) {
+    uploadHint.textContent = models.length
+        ? `Next upload will superpose onto #${models[0].id} ${models[0].name}`
+        : 'CIF, PDB or SDF · Files stay in your browser';
     modelList.replaceChildren(...models.map(m => {
         const li = document.createElement('li');
         li.textContent = `#${m.id} ${m.name}`;
@@ -62,6 +92,8 @@ function fitInput() {
 async function main() {
     const plugin = await createPlugin($('viewer'));
     const bridge = new PluginBridge(plugin);
+    // Panel toggles and multiline input change the canvas size without a window resize.
+    new ResizeObserver(() => plugin.handleResize()).observe($('viewer'));
 
     // Hover label: Mol* produces HTML; show it as plain text.
     plugin.behaviors.labels.highlight.subscribe(({ labels }) => {
@@ -80,16 +112,10 @@ async function main() {
     // enabled throughout, so it never loses keyboard focus.
     let queue: Promise<void> = Promise.resolve();
 
-    function submit(text: string): Promise<void> {
-        if (!text.trim()) return queue;
-        history.push(text);
-        cursor = history.length;
-        input.value = '';
-        fitInput();
+    function enqueue(task: () => Promise<void>): Promise<void> {
         queue = queue.then(async () => {
-            print(text, 'cmd');
             try {
-                await bridge.run(text, r => void report(r));
+                await task();
             } catch (e) {
                 print(e instanceof Error ? e.message : String(e), 'err');
             } finally {
@@ -99,10 +125,45 @@ async function main() {
         return queue;
     }
 
+    function submit(text: string): Promise<void> {
+        if (!text.trim()) return queue;
+        history.push(text);
+        cursor = history.length;
+        input.value = '';
+        fitInput();
+        return enqueue(async () => {
+            print(text, 'cmd');
+            await bridge.run(text, r => void report(r));
+        });
+    }
+
+    uploadButton.disabled = false;
+    uploadButton.addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', async () => {
+        const files = Array.from(fileInput.files ?? []);
+        // Allow choosing the same file again (including after a failed parse).
+        fileInput.value = '';
+        if (!files.length) return;
+        uploadButton.disabled = true;
+        uploadButton.textContent = 'Uploading…';
+        try {
+            // Enqueue the whole selection before yielding, keeping file and command order stable.
+            await Promise.all(files.map(file => enqueue(async () => {
+                print(`Loading ${file.name}…`, 'info');
+                const result = await bridge.upload(file);
+                print(result.message, 'out');
+                if (result.warning) print(result.warning, 'err');
+            })));
+        } finally {
+            uploadButton.disabled = false;
+            uploadButton.textContent = 'Upload structure';
+        }
+    });
+
     // Mol* listens for single-key shortcuts on the window (O rocks, I spins,
-    // W/A/S/D move the camera). Keys typed into the command box must not reach it.
+    // W/A/S/D move the camera). Keys used in the console must not reach it.
     for (const type of ['keydown', 'keyup', 'keypress'] as const) {
-        input.addEventListener(type, e => e.stopPropagation());
+        $('console').addEventListener(type, e => e.stopPropagation());
     }
 
     input.addEventListener('input', fitInput);

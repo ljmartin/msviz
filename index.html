@@ -15,12 +15,23 @@
       <ul id="models"></ul>
     </section>
     <section id="console">
+      <div id="upload-bar">
+        <button id="upload-button" type="button" disabled aria-describedby="upload-hint">Upload structure</button>
+        <input id="structure-file" type="file" accept=".cif,.mmcif,.pdb,.sdf" multiple hidden>
+        <span id="upload-hint">CIF, PDB or SDF · Files stay in your browser</span>
+      </div>
       <div id="log" role="log" aria-live="polite"></div>
       <div id="prompt">
         <span aria-hidden="true">&gt;</span>
         <textarea id="cmd-input" rows="1" spellcheck="false" autocomplete="off" autocapitalize="off"
           aria-label="Command"
           placeholder="load 4HHB; select chain A residues 10-50; show surface     (help for commands)"></textarea>
+        <div id="console-controls" role="group" aria-label="Console panels">
+          <button id="upload-toggle" class="console-toggle" type="button" aria-expanded="true"
+            aria-controls="upload-bar" aria-label="Hide upload bar" title="Hide upload bar">Upload</button>
+          <button id="log-toggle" class="console-toggle" type="button" aria-expanded="true"
+            aria-controls="log" aria-label="Hide log" title="Hide log">Log</button>
+        </div>
       </div>
     </section>
   </main>

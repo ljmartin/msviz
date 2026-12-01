@@ -8,7 +8,13 @@ live at https://ljmartin.github.io/msviz/
 
 ## Usage
 
+Click **Upload structure** to open a local CIF/mmCIF, PDB, or SDF file. Files are read in your browser. Each file adds a model with its own colour; the first model/compound in each file is used. You can select multiple files or upload them one at a time.
+
+Every subsequent upload is automatically superposed onto the first loaded model, including a model loaded with a `load` command. Polymers are fitted by sequence using the best matching chain pair. Small molecules are fitted by corresponding heavy atoms in file order (at least three, with matching counts and elements; atom order must represent the same correspondence). The log reports the RMSD. If a pair cannot be fitted, both remain loaded at their original coordinates with an explanation. Uploaded models support the usual commands via their `#` number, such as `show sticks #2` or `close #1`.
+
 Type commands into the box under the viewer. Enter runs them, Shift+Enter adds a line, and Up/Down recall earlier commands. `help` prints the reference below.
+
+Use the **Upload** and **Log** toggles beside the command input to collapse either panel and give the viewer more space. The command input stays visible, and a red **Log** toggle flags a new error while the log is hidden.
 
 ```
 Commands (separate with ; or newlines, keywords are case-insensitive)
@@ -101,6 +107,8 @@ align oxy to 4HHB method=tmalign
 ## Sharing a view
 
 `link` prints a URL (and copies it to the clipboard) that replays the session and restores the camera. Commands can also be written into a URL by hand with `?cmd=`, writing `&` as `%26`:
+
+Sessions involving local uploads cannot be shared with `link`, since the URL does not contain the files. Use `close` to start a fresh session before creating a command-only link.
 
 https://ljmartin.github.io/msviz/?cmd=load+1X7A;+hide;+show+cartoon;+show+sticks+:298+:%3C+5;+color+salmon+:298+%26+C;+show+interactions+:298;+focus+:298
 

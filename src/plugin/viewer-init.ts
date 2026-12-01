@@ -2,7 +2,7 @@
  * Creates the Mol* plugin and mounts its canvas. Browser only.
  *
  * This is a bare PluginContext (canvas and state tree, no React control
- * panels): the command box is the whole interface.
+ * panels): uploads and the command box drive the session.
  */
 
 import { StructureFocusRepresentation } from 'molstar/lib/mol-plugin/behavior/dynamic/selection/structure-focus-representation';
