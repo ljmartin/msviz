@@ -16,6 +16,9 @@ export type AlignMethod = 'sequence' | 'tmalign' | 'sifts' | 'superpose';
 
 export const ALIGN_METHODS: readonly AlignMethod[] = ['sequence', 'tmalign', 'sifts', 'superpose'];
 
+export const RENDER_PRESETS = ['default', 'illustrative', 'toon', 'studio'] as const;
+export type RenderPreset = typeof RENDER_PRESETS[number];
+
 export type NamedSelector =
     | 'protein' | 'nucleic' | 'polymer' | 'ligand' | 'solvent' | 'ions' | 'backbone' | 'sidechain';
 
@@ -68,6 +71,8 @@ export type Command =
      * numbers each) and clipping radius. `view` undefined reports the current one.
      */
     | { kind: 'camera'; view?: number[] }
+    /** Scene-wide rendering style. Omit the name to list the available presets. */
+    | { kind: 'preset'; name?: RenderPreset }
     /** Report the commands that reproduce the current scene. */
     | { kind: 'link' }
     | { kind: 'help' };
