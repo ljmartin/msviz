@@ -173,11 +173,25 @@ async function main() {
         $('console').addEventListener(type, e => e.stopPropagation());
     }
 
+    // Capture before Mol*'s window shortcuts. Enter from the viewer recalls
+    // the prompt without submitting a draft or activating another control.
+    window.addEventListener('keydown', e => {
+        if (e.defaultPrevented || e.key !== 'Enter' || e.isComposing || e.repeat
+            || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+        const target = e.target;
+        if (target instanceof Element && (target.closest('input, textarea, select, button, a[href], summary, [role="button"], [role="slider"]')
+            || (target instanceof HTMLElement && target.isContentEditable))) return;
+        e.preventDefault();
+        e.stopPropagation();
+        input.focus({ preventScroll: true });
+    }, { capture: true });
+
     input.addEventListener('input', fitInput);
     input.addEventListener('keydown', e => {
+        if (e.isComposing) return;
         if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault();
-            void submit(input.value);
+            if (!e.repeat) void submit(input.value);
         } else if (e.key === 'ArrowUp' && !input.value.includes('\n') && cursor > 0) {
             e.preventDefault();
             if (cursor === history.length) draft = input.value;
@@ -194,7 +208,7 @@ async function main() {
     // For poking at the session from the browser console.
     Object.assign(window, { molview: bridge });
 
-    print('MolView ready. Enter runs a command, Shift+Enter adds a line, Up/Down recall history. Type "help".', 'info');
+    print('MolView ready. Enter from the viewer returns to the command box; Enter in the box runs a command. Shift+Enter adds a line, Up/Down recall history. Type "help".', 'info');
     input.focus();
 
     // ?cmd=... runs commands on start, e.g. /?cmd=load 4HHB; show surface /A
