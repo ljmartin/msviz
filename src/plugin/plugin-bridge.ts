@@ -27,8 +27,8 @@ import { Color } from 'molstar/lib/mol-util/color';
 import { ColorLayer, CommandResult, ModelEntry, Session, TransparencyLayer, UploadResult } from '../executor/session';
 import { lociSize, rcsbCifUrl } from '../executor/structure-executor';
 import { parseCommand } from '../parser/command-parser';
-import { Command, REPRESENTATIONS, RenderPreset, Representation } from '../parser/types';
-import { presetCanvasProps, presetShading } from './render-presets';
+import { Command, REPRESENTATIONS, Representation } from '../parser/types';
+import { parseVisualSettings, VisualSettings, visualCanvasProps, visualSettingsForPreset, visualShading } from './visual-settings';
 
 type Loci = StructureElement.Loci;
 type StructureData = Awaited<ReturnType<PluginContext['builders']['data']['rawData']>>;
@@ -56,10 +56,23 @@ export class PluginBridge {
     private readonly nodes = new Map<Structure, ModelNodes>();
     private readonly bundles = new WeakMap<ColorLayer | TransparencyLayer, StructureElement.Bundle>();
     private uid = 0;
-    private renderPreset: RenderPreset = 'default';
+    private visualSettings = visualSettingsForPreset('default');
+    private appliedVisualSettings = this.visualSettings;
 
     constructor(readonly plugin: PluginContext) {
         this.session = new Session(pdbId => this.load(pdbId));
+    }
+
+    getVisualSettings(): VisualSettings {
+        return { ...this.visualSettings };
+    }
+
+    /** The UI serializes this with commands/uploads; newly added representations inherit it. */
+    async setVisualSettings(value: unknown): Promise<void> {
+        const settings = parseVisualSettings(value);
+        this.visualSettings = settings;
+        this.session.renderPreset = settings.preset;
+        await this.sync();
     }
 
     /** Parse and execute command text, reporting each result as it completes. */
@@ -76,6 +89,7 @@ export class PluginBridge {
     async execute(command: Command): Promise<CommandResult> {
         try {
             const result = await this.session.execute(command);
+            if (command.kind === 'preset' && command.name) this.visualSettings = visualSettingsForPreset(command.name);
             await this.sync();
             this.applyFocus(result);
             if (command.kind === 'camera') {
@@ -151,7 +165,7 @@ export class PluginBridge {
 
     private representationParams(model: ModelEntry, repr: Representation) {
         const value = Color(model.baseColor);
-        const typeParams = presetShading(this.session.renderPreset);
+        const typeParams = visualShading(this.visualSettings);
         const uniform = { color: 'uniform' as const, colorParams: { value }, typeParams };
         const byElement = {
             color: 'element-symbol' as const,
@@ -197,7 +211,9 @@ export class PluginBridge {
         const { plugin, session } = this;
         const update = plugin.build();
         let dirty = false;
-        const presetChanged = this.renderPreset !== session.renderPreset;
+        const settingsChanged = this.appliedVisualSettings !== this.visualSettings;
+        const shadingChanged = settingsChanged
+            && JSON.stringify(visualShading(this.appliedVisualSettings)) !== JSON.stringify(visualShading(this.visualSettings));
 
         const live = new Set(session.models.map(m => m.structure));
         for (const [structure, n] of this.nodes) {
@@ -265,10 +281,10 @@ export class PluginBridge {
                     continue;
                 }
 
-                if (presetChanged) {
+                if (shadingChanged) {
                     update.to(representation).update(StateTransforms.Representation.StructureRepresentation3D, old => ({
                         ...old,
-                        type: { ...old.type, params: { ...old.type.params, ...presetShading(session.renderPreset) } },
+                        type: { ...old.type, params: { ...old.type.params, ...visualShading(this.visualSettings) } },
                     }));
                     dirty = true;
                 }
@@ -312,9 +328,9 @@ export class PluginBridge {
         }
 
         if (dirty) await update.commit();
-        if (presetChanged) {
-            plugin.canvas3d?.setProps(presetCanvasProps(session.renderPreset));
-            this.renderPreset = session.renderPreset;
+        if (settingsChanged) {
+            plugin.canvas3d?.setProps(visualCanvasProps(this.visualSettings));
+            this.appliedVisualSettings = this.visualSettings;
         }
         this.markSelection();
         this.applyAnimation();
