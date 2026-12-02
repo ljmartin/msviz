@@ -5,6 +5,8 @@
 import { CommandResult, ModelEntry } from '../executor/session';
 import { PluginBridge } from '../plugin/plugin-bridge';
 import { createPlugin } from '../plugin/viewer-init';
+import { parseVisualSettings, VisualSettings } from '../plugin/visual-settings';
+import { createVisualControls } from './visual-controls';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -20,6 +22,7 @@ const logToggle = $<HTMLButtonElement>('log-toggle');
 for (const [buttonId, panelId, label] of [
     ['upload-toggle', 'upload-bar', 'upload bar'],
     ['log-toggle', 'log', 'log'],
+    ['visual-toggle', 'visual-panel', 'visual settings'],
 ]) {
     const button = $<HTMLButtonElement>(buttonId);
     const panel = $(panelId);
@@ -64,17 +67,17 @@ function renderModels(models: readonly ModelEntry[]) {
 }
 
 /** A URL of this page that replays `script` on load. */
-function shareUrl(script: string): string {
+function shareUrl(script: string, settings: VisualSettings): string {
     // Keep the characters that are safe in a query string readable; # & + < > stay encoded.
     const query = encodeURIComponent(script)
         .replace(/%20/g, '+').replace(/%3A/g, ':').replace(/%2F/g, '/')
         .replace(/%3B/g, ';').replace(/%2C/g, ',').replace(/%40/g, '@');
-    return `${location.origin}${location.pathname}?cmd=${query}`;
+    return `${location.origin}${location.pathname}?cmd=${query}&look=${encodeURIComponent(JSON.stringify(settings))}`;
 }
 
-async function report(result: CommandResult) {
+async function report(result: CommandResult, settings: VisualSettings) {
     if (result.command.kind !== 'link' || !result.script) return print(result.message, 'out');
-    const url = shareUrl(result.script);
+    const url = shareUrl(result.script, settings);
     print(url, 'out');
     try {
         await navigator.clipboard.writeText(url);
@@ -111,6 +114,7 @@ async function main() {
     // Commands run one at a time in the order submitted. The input stays
     // enabled throughout, so it never loses keyboard focus.
     let queue: Promise<void> = Promise.resolve();
+    let visualControls: ReturnType<typeof createVisualControls> | undefined;
 
     function enqueue(task: () => Promise<void>): Promise<void> {
         queue = queue.then(async () => {
@@ -120,6 +124,7 @@ async function main() {
                 print(e instanceof Error ? e.message : String(e), 'err');
             } finally {
                 renderModels(bridge.session.models);
+                visualControls?.refresh();
             }
         });
         return queue;
@@ -133,9 +138,11 @@ async function main() {
         fitInput();
         return enqueue(async () => {
             print(text, 'cmd');
-            await bridge.run(text, r => void report(r));
+            await bridge.run(text, r => void report(r, bridge.getVisualSettings()));
         });
     }
+
+    visualControls = createVisualControls($('visual-panel'), bridge, enqueue);
 
     uploadButton.disabled = false;
     uploadButton.addEventListener('click', () => fileInput.click());
@@ -191,8 +198,14 @@ async function main() {
     input.focus();
 
     // ?cmd=... runs commands on start, e.g. /?cmd=load 4HHB; show surface /A
-    const initial = new URLSearchParams(location.search).get('cmd');
+    const query = new URLSearchParams(location.search);
+    const initial = query.get('cmd');
+    // Explicit shared views take precedence over this browser's last experiment.
+    if (!initial && !query.has('look')) await visualControls.restoreSaved();
     if (initial) await submit(initial);
+    if (query.has('look')) await enqueue(async () => {
+        await bridge.setVisualSettings(parseVisualSettings(JSON.parse(query.get('look')!)));
+    });
 }
 
 main().catch(e => print(`startup failed: ${e instanceof Error ? e.message : e}`, 'err'));

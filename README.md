@@ -133,6 +133,14 @@ The illustrative rendering recipe follows [Burette's viewer](https://github.com/
 
 Other available Mol* controls include outline colour and thickness, fog, perspective/orthographic projection, light positions and intensity, material roughness/metalness, `celShaded` and the number of shading bands. Mol* also has an `illustrative` colour theme with lighter carbons, explicitly inspired by Goodsell; these presets keep the app's existing colours so colouring commands continue to behave consistently. This is a starting point for that visual style, not an exact reproduction of a hand-painted illustration.
 
+## Visual controls (experimental branch)
+
+The **Style** button beside the command input opens or collapses a live settings sidebar. Choose a starting preset, then adjust shading, outline thickness/threshold/colour, ambient occlusion, lighting, material roughness/metalness, projection, background and fog. Values update as you drag. Lighting and material sliders are disabled in flat shading because that style ignores them; choose Smooth or Cel to experiment with those controls.
+
+**Reset** restores the selected preset. Settings apply to all models and carry over to newly uploaded structures and newly shown representations. Your last settings are remembered in this browser. **Copy settings** copies JSON you can paste into a chat; **Download** saves a settings file, and **Load settings** restores it. These files contain appearance settings only, so your molecular coordinates are not included.
+
+Generated share links include the current appearance in a `look` URL parameter. An explicitly shared view takes priority over remembered settings. Local structure uploads still require the original files.
+
 ## Sharing a view
 
 `link` prints a URL (and copies it to the clipboard) that replays the session and restores the camera. Commands can also be written into a URL by hand with `?cmd=`, writing `&` as `%26`:

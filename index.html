@@ -10,9 +10,12 @@
 <body>
   <main id="app">
     <section id="stage">
-      <div id="viewer"></div>
-      <div id="hover" hidden></div>
-      <ul id="models"></ul>
+      <div id="viewport">
+        <div id="viewer"></div>
+        <div id="hover" hidden></div>
+        <ul id="models"></ul>
+      </div>
+      <aside id="visual-panel" aria-label="Visual settings"></aside>
     </section>
     <section id="console">
       <div id="upload-bar">
@@ -27,6 +30,8 @@
           aria-label="Command"
           placeholder="load 4HHB; select chain A residues 10-50; show surface     (help for commands)"></textarea>
         <div id="console-controls" role="group" aria-label="Console panels">
+          <button id="visual-toggle" class="console-toggle" type="button" aria-expanded="true"
+            aria-controls="visual-panel" aria-label="Hide visual settings" title="Hide visual settings">Style</button>
           <button id="upload-toggle" class="console-toggle" type="button" aria-expanded="true"
             aria-controls="upload-bar" aria-label="Hide upload bar" title="Hide upload bar">Upload</button>
           <button id="log-toggle" class="console-toggle" type="button" aria-expanded="true"
