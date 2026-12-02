@@ -12,7 +12,7 @@ Click **Upload structure** to open a local CIF/mmCIF, PDB, or SDF file. Files ar
 
 Every subsequent upload is automatically superposed onto the first loaded model, including a model loaded with a `load` command. Polymers are fitted by sequence using the best matching chain pair. Small molecules are fitted by corresponding heavy atoms in file order (at least three, with matching counts and elements; atom order must represent the same correspondence). The log reports the RMSD. If a pair cannot be fitted, both remain loaded at their original coordinates with an explanation. Uploaded models support the usual commands via their `#` number, such as `show sticks #2` or `close #1`.
 
-Type commands into the box under the viewer. Enter runs them, Shift+Enter adds a line, and Up/Down recall earlier commands. `help` prints the reference below.
+Type commands into the box under the viewer. After clicking or rotating the structure, press **Enter** to return to the command box; this keeps any draft without running it. In the box, Enter runs commands, Shift+Enter adds a line, and Up/Down recall earlier commands. Buttons, sliders and other form controls keep their normal keyboard behaviour. `help` prints the reference below.
 
 Use the **Upload** and **Log** toggles beside the command input to collapse either panel and give the viewer more space. The command input stays visible, and a red **Log** toggle flags a new error while the log is hidden.
 
